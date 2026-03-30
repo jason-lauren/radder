@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>다이나믹 사다리 타기</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=swap');
+        
+        body {
+            font-family: 'Noto+Sans+KR', sans-serif;
+            background-color: #f3f4f6;
+        }
+
+        .canvas-container {
+            position: relative;
+            margin: 0 auto;
+            background: white;
+            border-radius: 1rem;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+        }
+
+        canvas {
+            display: block;
+        }
+
+        input::placeholder {
+            font-size: 0.8rem;
+            color: #9ca3af;
+        }
+
+        .input-node {
+            width: 80px;
+            text-align: center;
+            border-bottom: 2px solid #3b82f6;
+            transition: all 0.3s;
+        }
+
+        .input-node:focus {
+            border-bottom-color: #2563eb;
+            outline: none;
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+    <div class="max-w-4xl mx-auto">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-bold text-gray-800 mb-2">🪜 사다리 타기</h1>
+            <p class="text-gray-600">인원을 설정하고 이름과 결과를 입력하세요!</p>
+        </div>
+
+        <!-- Controls -->
+        <div class="bg-white p-6 rounded-2xl shadow-sm mb-6 flex flex-wrap items-center justify-center gap-6">
+            <div class="flex items-center gap-3">
+                <label class="font-bold text-gray-700">참여 인원:</label>
+                <select id="player-count" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5">
+                    <option value="2">2명</option>
+                    <option value="3">3명</option>
+                    <option value="4" selected>4명</option>
+                    <option value="5">5명</option>
+                    <option value="6">6명</option>
+                </select>
+            </div>
+            
+            <button id="reset-btn" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-6 py-2.5 rounded-full font-bold transition-all">
+                초기화
+            </button>
+            <button id="start-btn" class="bg-blue-600 hover:bg-blue-700 text-white px-8 py-2.5 rounded-full font-bold shadow-lg shadow-blue-200 transition-all transform hover:-translate-y-1">
+                사다리 타기 시작!
+            </button>
+        </div>
+
+        <!-- Game Area -->
+        <div class="flex flex-col items-center">
+            <!-- Names (Inputs) -->
+            <div id="names-container" class="flex justify-between w-full max-w-[600px] px-10 mb-2">
+                <!-- Dynamically Generated -->
+            </div>
+
+            <!-- Canvas -->
+            <div class="canvas-container overflow-hidden">
+                <canvas id="ladder-canvas"></canvas>
+            </div>
+
+            <!-- Results (Inputs) -->
+            <div id="results-container" class="flex justify-between w-full max-w-[600px] px-10 mt-2">
+                <!-- Dynamically Generated -->
+            </div>
+        </div>
+        
+        <!-- Result Message -->
+        <div id="status-msg" class="mt-8 text-center font-bold text-lg text-blue-600 h-8"></div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('ladder-canvas');
+        const ctx = canvas.getContext('2d');
+        const playerCountSelect = document.getElementById('player-count');
+        const namesContainer = document.getElementById('names-container');
+        const resultsContainer = document.getElementById('results-container');
+        const startBtn = document.getElementById('start-btn');
+        const resetBtn = document.getElementById('reset-btn');
+        const statusMsg = document.getElementById('status-msg');
+
+        let numPlayers = 4;
+        let ladderData = [];
+        let isAnimating = false;
+        
+        const canvasWidth = 600;
+        const canvasHeight = 400;
+        const padding = 50;
+
+        // Initialize Game
+        function init() {
+            numPlayers = parseInt(playerCountSelect.value);
+            canvas.width = canvasWidth;
+            canvas.height = canvasHeight;
+            createInputs();
+            generateLadderData();
+            drawLadder();
+            statusMsg.innerText = "";
+            isAnimating = false;
+        }
+
+        // Create Input Fields for Names and Results
+        function createInputs() {
+            namesContainer.innerHTML = '';
+            resultsContainer.innerHTML = '';
+            
+            for (let i = 0; i < numPlayers; i++) {
+                const nameInput = document.createElement('input');
+                nameInput.type = 'text';
+                nameInput.placeholder = `이름 ${i + 1}`;
+                nameInput.className = 'input-node bg-transparent text-sm p-1';
+                nameInput.dataset.index = i;
+                namesContainer.appendChild(nameInput);
+
+                const resultInput = document.createElement('input');
+                resultInput.type = 'text';
+                resultInput.placeholder = `결과 ${i + 1}`;
+                resultInput.className = 'input-node bg-transparent text-sm p-1';
+                resultInput.dataset.index = i;
+                resultsContainer.appendChild(resultInput);
+            }
+        }
+
+        // Generate Random Horizontal Lines
+        function generateLadderData() {
+            ladderData = [];
+            const steps = 10; // Vertical segments
+            const probability = 0.5;
+
+            for (let s = 1; s < steps; s++) {
+                let row = [];
+                for (let p = 0; p < numPlayers - 1; p++) {
+                    // Avoid consecutive horizontal lines in the same row
+                    if (row[p - 1]) {
+                        row.push(false);
+                    } else {
+                        row.push(Math.random() < probability);
+                    }
+                }
+                ladderData.push(row);
+            }
+        }
+
+        // Draw the Basic Ladder Structure
+        function drawLadder(highlightPath = null) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            const colWidth = (canvasWidth - (padding * 2)) / (numPlayers - 1);
+            const rowHeight = (canvasHeight) / (ladderData.length + 1);
+
+            // Draw Vertical Lines
+            for (let i = 0; i < numPlayers; i++) {
+                ctx.beginPath();
+                ctx.moveTo(padding + i * colWidth, 0);
+                ctx.lineTo(padding + i * colWidth, canvasHeight);
+                ctx.strokeStyle = '#e5e7eb';
+                ctx.lineWidth = 6;
+                ctx.lineCap = 'round';
+                ctx.stroke();
+            }
+
+            // Draw Horizontal Lines
+            ladderData.forEach((row, rowIndex) => {
+                const y = (rowIndex + 1) * rowHeight;
+                row.forEach((hasLine, colIndex) => {
+                    if (hasLine) {
+                        ctx.beginPath();
+                        ctx.moveTo(padding + colIndex * colWidth, y);
+                        ctx.lineTo(padding + (colIndex + 1) * colWidth, y);
+                        ctx.strokeStyle = '#e5e7eb';
+                        ctx.lineWidth = 6;
+                        ctx.stroke();
+                    }
+                });
+            });
+
+            // Draw Highlighted Path if exists
+            if (highlightPath) {
+                ctx.beginPath();
+                ctx.strokeStyle = '#3b82f6';
+                ctx.lineWidth = 8;
+                ctx.lineJoin = 'round';
+                ctx.moveTo(highlightPath[0].x, highlightPath[0].y);
+                for (let i = 1; i < highlightPath.length; i++) {
+                    ctx.lineTo(highlightPath[i].x, highlightPath[i].y);
+                }
+                ctx.stroke();
+            }
+        }
+
+        // Find the Path for a specific player
+        async function tracePath(playerIdx) {
+            const colWidth = (canvasWidth - (padding * 2)) / (numPlayers - 1);
+            const rowHeight = (canvasHeight) / (ladderData.length + 1);
+            let currentPath = [{ x: padding + playerIdx * colWidth, y: 0 }];
+            
+            let currentCol = playerIdx;
+
+            for (let r = 0; r < ladderData.length; r++) {
+                const y = (r + 1) * rowHeight;
+                
+                // Move down to the horizontal line level
+                currentPath.push({ x: padding + currentCol * colWidth, y: y });
+
+                // Check left/right connections
+                if (currentCol > 0 && ladderData[r][currentCol - 1]) {
+                    currentCol--; // Move Left
+                    currentPath.push({ x: padding + currentCol * colWidth, y: y });
+                } else if (currentCol < numPlayers - 1 && ladderData[r][currentCol]) {
+                    currentCol++; // Move Right
+                    currentPath.push({ x: padding + currentCol * colWidth, y: y });
+                }
+            }
+
+            // Final drop to the bottom
+            currentPath.push({ x: padding + currentCol * colWidth, y: canvasHeight });
+            return { path: currentPath, endIdx: currentCol };
+        }
+
+        // Animate all paths one by one or show results
+        async function startGames() {
+            if (isAnimating) return;
+            isAnimating = true;
+            statusMsg.innerText = "사다리 타는 중...";
+            
+            // To keep it simple for the user, we'll trace paths for all players
+            // and show each one briefly or just final results.
+            // Here, we'll let the user click a player name to see their specific path.
+            
+            for (let i = 0; i < numPlayers; i++) {
+                const result = await tracePath(i);
+                drawLadder(result.path);
+                
+                const nameNodes = namesContainer.querySelectorAll('input');
+                const resNodes = resultsContainer.querySelectorAll('input');
+                
+                const startName = nameNodes[i].value || `이름 ${i+1}`;
+                const endVal = resNodes[result.endIdx].value || `결과 ${result.endIdx+1}`;
+                
+                statusMsg.innerText = `${startName}님의 결과: ${endVal}`;
+                await new Promise(r => setTimeout(r, 1500));
+            }
+
+            statusMsg.innerText = "게임 종료! 다시 하려면 초기화를 눌러주세요.";
+            isAnimating = false;
+        }
+
+        // Event Listeners
+        playerCountSelect.addEventListener('change', init);
+        resetBtn.addEventListener('click', init);
+        startBtn.addEventListener('click', startGames);
+
+        // Allow clicking on individual names to trace just that person
+        namesContainer.addEventListener('click', async (e) => {
+            if (e.target.tagName === 'INPUT' && !isAnimating) {
+                const idx = parseInt(e.target.dataset.index);
+                const result = await tracePath(idx);
+                drawLadder(result.path);
+                
+                const nameNodes = namesContainer.querySelectorAll('input');
+                const resNodes = resultsContainer.querySelectorAll('input');
+                const startName = nameNodes[idx].value || `이름 ${idx+1}`;
+                const endVal = resNodes[result.endIdx].value || `결과 ${result.endIdx+1}`;
+                
+                statusMsg.innerText = `${startName} → ${endVal}`;
+            }
+        });
+
+        // Initialize on load
+        window.onload = init;
+    </script>
+</body>
+</html>
